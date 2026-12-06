@@ -1,0 +1,44 @@
+name: VisualCI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  graphical-tests:
+    runs-on: ubuntu-22.04
+    env:
+      DISPLAY: :0
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.13"
+      - uses: astral-sh/setup-uv@v7
+      - name: Install system dependencies
+        run: sudo apt-get update && sudo apt-get install -y python3-opengl libpango1.0-dev xvfb freeglut3-dev
+      - name: Install Texlive
+        uses: zauguin/install-texlive@v4
+        with:
+          packages: >
+            scheme-basic latex fontspec tipa calligra xcolor
+            standalone preview doublestroke setspace rsfs relsize
+            ragged2e fundus-calligra microtype wasysym physics dvisvgm jknapltx
+            wasy cm-super babel-english gnu-freefont mathastext cbfonts-fd xetex
+      - name: Start virtual display
+        run: sudo /usr/bin/Xvfb $DISPLAY -screen 0 1280x1024x24 &
+      - name: Build and install Cairo
+        run: |
+          python .github/scripts/ci_build_cairo.py
+          python .github/scripts/ci_build_cairo.py --set-env-vars
+      - run: uv sync --all-extras --locked
+      - name: Render every graphical test (rewrites the frame data with this commit's output)
+        run: uv run python -m pytest tests/test_graphical_units --set_test -q || true
+      - name: Turn the frame data into images
+        run: uv run --with pillow python .github/visualci/npz_to_png.py
+      - uses: DocSpring/visualci/clients/github-action@v0.2.33
+        with:
+          token: ${{ secrets.VISUALCI_TOKEN }}
+          upload: visualci-out
